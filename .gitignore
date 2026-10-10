@@ -1,0 +1,12 @@
+# Proprietary vendor files -- never commit these (see README "Why this repo has
+# no firmware binaries in it"). Keep any local firmware/extracted-tool copies
+# outside this repo, but these patterns are a backstop in case one ends up here.
+*.bin
+*.exe
+*.dll
+*.zip
+/firmware/
+/vendor/
+/extracted/
+
+.DS_Store
