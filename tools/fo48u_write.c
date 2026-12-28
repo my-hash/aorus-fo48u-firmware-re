@@ -16,8 +16,8 @@
 // The monitor is reset only when the bank is proven good or was never touched.
 //
 // The write sequence follows the vendor's RFlash.dll (docs/protocol-notes.md). Extra to the vendor: identity
-// checks, a byte-for-byte read-back, and retries that re-enter update mode. NEVER RUN ON HARDWARE YET: see
-// tools/test_write.c for what the simulation covers.
+// checks, a byte-for-byte read-back, and retries that re-enter update mode. It has written, verified and erased
+// spare bank 38 on a real monitor, never a firmware bank. tools/test_write.c shows what the simulation covers.
 #define FO48U_NO_MAIN
 #ifdef SIM
 #include "fo48u_sim.h" // replaces every USB call with a simulated monitor

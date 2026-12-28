@@ -1,6 +1,7 @@
 # Patched F06: no auto-dim, no forced panel cleans, No Signal stays on screen
 
-Status 2026-12-28 14:31 (Mac time): **both banks are installed: 12 (no-signal, panel-clean) and 13 (dimming).** Whether the
+Status 2026-12-28 14:31 (Mac time): **both banks are installed: 12 (no-signal, panel-clean) and 13 (dimming).** Banks are
+numbered within the image here; in flash they are 32 and 33. Whether the
 dimming edit really stops the dimming has not been seen. After bank 12 went in, the owner reported
 these work on the monitor: off/on with the remote, the no-signal message still showing on an empty HDMI 1 after a minute, and
 switching back to USB-C with the remote. Not yet seen on hardware: that cleans stay off (emulator only).
@@ -14,7 +15,6 @@ The owner chose to stop testing there.
 - Local copy (gitignored): `firmware/patched/F06_inplace_v4.bin`,
   sha256 `b72e8a92bb1024d5e21fd92f54daa2ddd276aea5ba501fa43e6ef89cf5751a14`
 - Superseded, do not flash: `F06_nodim_noclean.bin` and `F06_nodim_noclean_v3.bin` (they need a bank erase).
-  The Mac app still pins v3, so it is out of date.
 
 ## What changes
 

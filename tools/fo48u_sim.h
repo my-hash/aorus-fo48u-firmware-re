@@ -109,16 +109,18 @@ static void sim_init(const uint8_t *image) {
 }
 
 // For the app: the simulated flash lives in the file FO48U_SIM_FLASH between runs, starting as the backup.
-// FO48U_SIM_FAULT=dead cuts the link for good part-way through.
+// FO48U_SIM_FAULT=dead:N cuts the link for good at USB message N; torn:N also leaves an edit half done.
+// FO48U_SIM_US sets the pause per USB message (500).
 static void sim_save(void) {
     const char *p = getenv("FO48U_SIM_FLASH"); FILE *f = p ? fopen(p, "wb") : NULL;
     if (f) { fwrite(S.flash, 1, sizeof S.flash, f); fclose(f); }
 }
 static inline void sim_start(const uint8_t *image) {
     const char *p = getenv("FO48U_SIM_FLASH"), *e = getenv("FO48U_SIM_FAULT"); FILE *f = p ? fopen(p, "rb") : NULL;
-    sim_init(image); sim_pause_us = 500;
+    sim_init(image); sim_pause_us = getenv("FO48U_SIM_US") ? (unsigned)atoi(getenv("FO48U_SIM_US")) : 500;
     if (f) { if (fread(S.flash, 1, sizeof S.flash, f) != sizeof S.flash) memcpy(S.flash, image, sizeof S.flash); fclose(f); }
-    if (e && !strcmp(e, "dead")) { S.fault = F_DEAD; S.at = 3000; }
+    if (e && !strncmp(e, "dead:", 5)) { S.fault = F_DEAD; S.at = atol(e + 5); }
+    if (e && !strncmp(e, "torn:", 5)) { S.fault = F_TORN; S.at = atol(e + 5); }
     puts("SIMULATION: no monitor is involved."); atexit(sim_save);
 }
 

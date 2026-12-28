@@ -1,71 +1,79 @@
-# Aorus FO48U firmware reverse engineering
+# FO48U Fixer
 
-Personal reverse-engineering project to understand and (eventually) patch the
-Gigabyte/Aorus FO48U monitor's firmware (version F06, 2022-08-19), with the goal
-of adding user-toggleable options to disable two panel-protection behaviors that
-the manufacturer has not addressed since 2022:
+A Mac app that patches the firmware of the Gigabyte **AORUS FO48U** monitor over USB-C. Gigabyte's own updater only runs on Windows,
+and the newest firmware I found on its support pages is F06, from 2022.
 
-1. **ASBL (Automatic Static Brightness Limiter)** -- the screen aggressively
-   auto-dims after a few minutes of relatively unchanged content. Flagged by
-   RTINGS as a desktop-use problem (coding, reading, spreadsheets, browsing).
-2. **Pixel-clean / panel-protection prompts** -- unwanted prompts to run panel
-   refresh cycles, sometimes immediately after power-on, or unreliable behavior
-   during standby.
+**[Download the app](https://github.com/my-hash/aorus-fo48u-firmware-re/releases/latest)** (macOS 14 or later, Apple silicon)
 
-This monitor uses an LG 48" OLED panel (`LG LE48AOD EPA4`), the same panel family
-used in LG's C-series OLED TVs, driven by a Realtek scaler chip.
+![The app, ready to install](docs/images/ready.png)
 
-## Status (2026-12-28)
+> **This can permanently damage your monitor.** The patch is installed on **one** real FO48U so far, put there with an earlier
+> command-line version of the same writer. **The app itself has only been tested on a simulated monitor.** It is unofficial, not from Gigabyte,
+> will probably void your warranty, and removes features that protect the screen from burn-in. There is no known way to rescue a
+> monitor whose firmware no longer starts. If that isn't a risk you accept, please don't use it.
 
-Three patches for F06 are **installed on the owner's monitor**, written from a Mac over USB-C:
+## What it changes
 
-- No signal: the message stays up instead of the monitor going to sleep. Seen working.
-- Panel cleans and the reminder: never queued. Shown in an emulator, not yet on the monitor.
-- Auto-dimming: the switches believed to control it are cleared. Effect not yet seen on the monitor.
+| Fix | What you get | Seen on a real monitor? |
+|---|---|---|
+| No Signal stays on | The monitor stops going to sleep when an input has no picture. The message stays until you pick another input. | **Yes**, checked for about a minute |
+| No forced panel cleans | The 4-hour and 1500-hour cleans, and the 36-hour "turn off the power" reminder, are never queued. | Not yet, only in an emulator |
+| No auto-dimming | Clears three switches believed to dim a still picture. | Not yet |
 
-Still open:
+**It does not fix the remote or input switching freezing.** I looked for the cause and didn't find it.
 
-- The remote/input-switch freeze: cause never found, no patch targets it directly.
-- A start after full loss of mains power has not been confirmed with the patches installed.
-- Recovery of a monitor whose firmware does not start is untested.
-- macOS last listed the FO48U only as a USB device, not as a display. Cause unknown.
-- Flash bank 38 (blank from the factory) still holds practice data.
+**The screen stays lit with no signal**, also when your computer sleeps. Switch the monitor off yourself, or burn-in gets more likely.
 
-Details and evidence: [docs/patch-f06.md](docs/patch-f06.md).
+## Before you start
 
-## Why this repo has no firmware binaries in it
+- An FO48U running firmware **F06**. The app checks, and refuses anything else.
+- A USB-C cable that carries data, plugged **straight into the Mac**, not through a hub.
+- Another screen for your Mac. The FO48U goes dark while the app works.
+- Steady power. Don't start during a storm or on a loose plug.
 
-The original firmware package (`AORUS_FO48U_F06_220819.zip`, from Gigabyte's own
-site) and everything extracted from it (`F06.bin`, the Windows updater .exe, its
-DLLs) are **proprietary vendor files**, not our own work, and are intentionally
-**not** committed here. Only our own analysis, notes, and (eventually) any custom
-tooling/patches we write ourselves live in this repo. See `.gitignore`.
+## Install the fixes
 
-If you're following along: download the firmware yourself from Gigabyte's support
-page for the FO48U and keep it outside this repo.
+1. Download **FO48U-Fixer.dmg** from the [latest release](https://github.com/my-hash/aorus-fo48u-firmware-re/releases/latest), open it and drag the app to Applications.
+2. Switch the monitor on, connect it by USB-C, and set its input to **TYPE-C**. "No signal" is fine.
+3. Open the app. Step 1 should say **FO48U with F06 firmware found**.
+4. Get the original firmware, either way:
+   - **From Gigabyte (about 2 minutes).** Download the F06 firmware from [Gigabyte's support page](https://www.aorus.com/monitors/aorus-fo48u/support) and drop the .zip on the window. There's no need to unpack it.
+   - **From your monitor (about 40 minutes).** Press **Copy From Monitor**. The screen goes dark and returns many times. You can stop and continue later.
+5. Choose your fixes, tick the warning, and press **Install**. Leave the cable and the power alone until it says it's finished, about two minutes.
 
-## Risk notes
+Press **Save a Copy** and keep that file somewhere safe. **Don't post it online:** one part of it belongs to your monitor alone and may hold private keys.
 
-- Flashing a monitor's scaler firmware carries real brick risk. The vendor's own
-  tool supports a "spare bank" and a post-write verify step, which helps, but no
-  public recovery procedure was found if a patched image is written successfully
-  but doesn't boot/behave correctly.
-- Entering any service menu, or modifying firmware, will very likely void the
-  monitor's warranty.
-- Nothing in this repo should be flashed to a monitor without first dumping and
-  safely backing up the original, unmodified firmware.
+## If something goes wrong
 
-## Layout
+| What you see | What to do |
+|---|---|
+| Monitor not found | Try another USB-C cable, no hub, monitor on, input on TYPE-C. See [USB-C and HDMI](docs/usb-c-and-hdmi.md). |
+| "It isn't answering" | Wait two minutes. If it's still quiet, switch it off and on with its own button, then press Try Again. |
+| "Stopped safely" | The monitor still has working firmware. Press Check Again, then Install again. |
+| **"The write didn't finish"** | **Don't unplug it or switch it off.** Check the cable and press **Recover**, as often as needed. |
+| You want the original back | Press **Restore Original**. It has to erase first, which takes longer and has **not been tried on a real monitor's firmware**. |
 
-- `docs/protocol-notes.md` -- reverse-engineered USB-HID update protocol
-  (request/response byte layouts, ISP register map as far as it's known).
-- `docs/service-menu-research.md` -- what we found researching the non-firmware
-  service-menu alternative, and why it's not sufficient on its own.
-- `docs/patch-f06.md` -- what the patches change, how they were tested and installed, what is unproven.
-- `docs/mac-writer.md`, `docs/panel-protection.md`, `docs/auto-dimming.md` -- the writer and the two features.
-- `tools/build_patch.py`, `tools/test_patch.py`, `tools/emu51.py` -- build the patched image and test it in an 8051 emulator.
-- `tools/fo48u_read.c` (read-only), `tools/fo48u_inplace.c`, `tools/fo48u_write.c` -- talk to the monitor from macOS.
-- `tools/fo48u_state.c`, `fo48u_health.c`, `fo48u_cycle.c` -- diagnostics; none writes flash, the last two reset the monitor.
-- `tools/fo48u_factory_reset.c` -- erases the owner's settings and counters. Not a test tool.
-- `tools/analysis/` -- one-off reverse-engineering scripts, kept as they were used.
-- `app/` -- SwiftUI front end, simulation only, still pinned to the superseded v3 image.
+Still stuck? [Open an issue](https://github.com/my-hash/aorus-fo48u-firmware-re/issues) and paste the text under **Details**. Never attach firmware files.
+
+## How it stays careful
+
+- It only accepts F06 that matches Gigabyte's file exactly, and only writes a result that matches the version that was tested.
+- Before writing, it checks the model, the version, the flash chip and that this is the same monitor the saved copy came from.
+- Installing never erases anything. It changes 113 bytes in 12 small steps, and the emulated firmware kept working after every one of them.
+- Every change is read back. Both writers were tested with simulated faults at every USB message: 45,072 runs, no failures.
+- A simulator is not the real chip. Those tests show the logic is sound, not that nothing can go wrong.
+
+No Gigabyte firmware is in this project or in the app. You supply your own copy.
+
+## Read more
+
+- [USB-C and HDMI: what went wrong and what worked](docs/usb-c-and-hdmi.md)
+- [What each patch changes, and what is unproven](docs/patch-f06.md)
+- [How the panel cleans work](docs/panel-protection.md) and [the dimming switches](docs/auto-dimming.md)
+- [The writers and their tests](docs/mac-writer.md) and [the USB protocol](docs/protocol-notes.md)
+- [The hidden service menu](docs/service-menu-research.md)
+- [Building it yourself](docs/building.md)
+
+## Licence
+
+[MIT](LICENSE) for everything in this repository. Gigabyte's firmware is Gigabyte's. AORUS and Gigabyte are their owners' trademarks.

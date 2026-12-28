@@ -76,6 +76,10 @@ def build(src):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--list"]:  # for the app: offset in the 4 MB flash, old bytes, new bytes
+        for bank, addr, old, new, why in PATCHES:
+            print("%X %s %s" % ((bank + 0x20) << 16 | addr, old, new))
+        sys.exit()
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
     src = open(sys.argv[1], "rb").read()

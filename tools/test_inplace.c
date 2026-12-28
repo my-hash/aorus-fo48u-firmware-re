@@ -23,6 +23,9 @@ int main(int c, char **v) {
         sim_init(full); find(1); int ok = !run_inplace(WRITE, full, bank, new) && !memcmp(S.flash + a, new, BANK) && S.sr == 0xFC && S.resets == 1;
         long ops = S.op; if (!ok) { fails++; fprintf(stderr, "FAIL clean write\n"); }
         sim_init(full); S.flash[a + edits[0].at] ^= 0xFF; S.flash[a + edits[0].at] |= 1; find(1); if (run_inplace(WRITE, full, bank, new) == 0) { fails++; fprintf(stderr, "FAIL odd contents\n"); }
+        // Recover in a new process: a bank left erased is rewritten, and a dead link never leads to a reset or an all-clear.
+        sim_init(full); memset(S.flash + a, 0xFF, BANK); find(1); if (run_inplace(RECOVER, full, bank, new) || memcmp(S.flash + a, new, BANK)) { fails++; fprintf(stderr, "FAIL recover an erased bank\n"); }
+        sim_init(full); S.flash[a + edits[0].at] = new[edits[0].at] | (full[a + edits[0].at] & 0x0F); S.fault = F_DEAD; S.at = 1; find(1); if (run_inplace(RECOVER, full, bank, new) != 4 || S.resets) { fails++; fprintf(stderr, "FAIL recover over a dead link\n"); }
         for (long i = atol(v[3]); i <= ops; i += atol(v[4])) for (int k = 0; k < 8; k++) {
             sim_init(full); S.fault = kinds[k]; S.at = i + 1; find(1);
             int rc = run_inplace(WRITE, full, bank, new), good = !memcmp(S.flash + a, new, BANK); const char *why = NULL;

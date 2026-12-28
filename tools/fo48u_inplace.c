@@ -84,11 +84,11 @@ static int session_inplace(int mode, const uint8_t *full, int bank, const uint8_
     const uint8_t *old = full + bank * BANK; uint8_t id[3] = {0}, s1 = 0, v = 0, c = 0; time_t t0 = time(NULL);
     if (enter_isp()) { puts("could not enter update mode"); return FAILED; }
     if (spi_start(0x9F, 0) || rd(0x67, id) || rd(0x68, id + 1) || rd(0x69, id + 2)) return FAILED;
-    if (id[0] != 0xC8 || id[1] != 0x40 || id[2] != 0x16) { puts("not the flash chip this tool was written for"); return REFUSED; }
+    if (id[0] != 0xC8 || id[1] != 0x40 || id[2] != 0x16) { puts("not the flash chip this tool was written for"); partial = 0; return REFUSED; }
     const int who[] = {UNIT, BOOT};
     for (int i = 0; i < 2; i++) {
         if (chip_crc((uint32_t)who[i] << 16, BANK, &c)) return FAILED;
-        if (c != crc8(0, full + who[i] * BANK, BANK)) { printf("bank %02X does not match the backup\n", who[i]); return REFUSED; }
+        if (c != crc8(0, full + who[i] * BANK, BANK)) { printf("bank %02X does not match the backup\n", who[i]); partial = 0; return REFUSED; } // another monitor
     }
     if (read_status(0x05, &s1) || chip_crc((uint32_t)bank << 16, BANK, &c)) return FAILED;
     printf("this is the backed-up monitor; protection %02X; bank %02X checksum %02X (old %02X, new %02X)\n", s1, bank, c, crc8(0, old, BANK), crc8(0, new, BANK));
@@ -97,9 +97,10 @@ static int session_inplace(int mode, const uint8_t *full, int bank, const uint8_
     for (int i = 0; i < nedits; i++) {
         int s = edit_state(bank, old, new, edits[i]);
         if (s == E_LINK) return FAILED;
-        if (s == E_BAD) { printf("unexpected contents near %04X\n", edits[i].at); damaged = unprotected; return unprotected ? FAILED : REFUSED; }
+        if (s == E_BAD) { printf("unexpected contents near %04X\n", edits[i].at); damaged = unprotected || mode == RECOVER; return damaged ? FAILED : REFUSED; }
         todo += s != E_NEW; half += s == E_PART;
     }
+    partial = half > 0;
     if (!todo && c == crc8(0, new, BANK)) { puts("the bank already holds the new contents"); partial = 0; return GOOD; }
     if (todo == nedits && !half && c != crc8(0, old, BANK)) { puts("the bank does not match the backup"); return unprotected ? FAILED : REFUSED; }
     if (mode == CHECK) return GOOD;
@@ -123,7 +124,8 @@ static int session_inplace(int mode, const uint8_t *full, int bank, const uint8_
 }
 
 static int run_inplace(int mode, const uint8_t *full, int bank, const uint8_t *new) {
-    int r = FAILED; touched = unprotected = partial = damaged = 0;
+    int r = FAILED; touched = unprotected = damaged = 0;
+    partial = mode == RECOVER; // an earlier run may have left half an edit; assume so until the bank has been read
     for (int a = 1; a <= ATTEMPTS && r != GOOD && !damaged; a++) {
         printf("attempt %d of %d\n", a, ATTEMPTS);
         for (int i = 0; a > 1 && i < 24; i++) { sleep(5); if (dev) IOHIDDeviceClose(dev, kIOHIDOptionsTypeNone); dev = NULL; if (!find(1)) break; }

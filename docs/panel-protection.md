@@ -68,7 +68,7 @@ Handler `2:E3E4`, prefix `E0`, the same path as the working model/version querie
 
 1. No flash: a Mac scheduler reads the counters and starts cleans off-hours. It cannot stop the
    1500-hour rule from setting its flag.
-2. Patch: see `patch-f06.md`. Not flashed.
+2. Patch: see `patch-f06.md`. Installed on one monitor.
 
 F08 has the same tests at `D:CAA6`, `D:CAD3`, `D:CB18`.
 

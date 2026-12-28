@@ -1,18 +1,20 @@
 # Mac writer: engine and app
 
-Status 2026-12-28: wrote, verified and erased one blank spare bank (38) on the real FO48U. The firmware banks have never
-been written, and the patch has never been flashed.
+Status 2026-12-28: the in-place writer installed both patched firmware banks on a real FO48U. The erase-and-rewrite writer,
+used only by Restore and as a last-resort repair, has only ever written a blank spare bank (38) on real hardware.
 
 | File | What it is |
 |---|---|
 | `tools/fo48u_write.c` | The engine: checks, erases, programs and verifies one 64 KB bank |
 | `tools/fo48u_sim.h` | Simulated monitor behind the macOS USB calls |
 | `tools/test_write.c` | Engine tests (build lines are at the top of each file) |
-| `app/FO48UFlasher.swift`, `app/build.sh` | Swift app over the simulated engine; `app/build.sh test` runs its self-test |
+| `tools/fo48u_inplace.c`, `tools/test_inplace.c` | The no-erase writer that did the real install, and its tests |
+| `tools/fo48u_engine.c` | The one helper the app runs: a front door to the reader and both writers |
+| `app/` | The Mac app. `app/build.sh test` runs its self-test on a simulated monitor |
 
 The normal engine build refuses to open a monitor. `-DFO48U_CHECK_ONLY` allows `check` alone and blocks the erase,
-program and protection-write triggers. `-DFO48U_HARDWARE_UNLOCKED` lifts that, and must not be used
-until the flash gate in `patch-f06.md` allows it. The app has no path to a real monitor yet.
+program and protection-write triggers. `-DFO48U_HARDWARE_UNLOCKED` lifts that.
+`fo48u_engine`, which ships in the app, does write to real monitors, but only banks 32 and 33.
 
 ## Write sequence (from RFlash.dll, type 2)
 
@@ -44,7 +46,8 @@ The vendor code also erases the first bank before anything else, and ignores a p
 - Named cases: wrong chip, wrong monitor, unknown contents, stuck protection, dead link, recover, restore.
 - Weakened engines (no verify, no identity check, no address check, no bad-bank flag) were caught. Removing the
   flash-command read-back was not, so the tests do not show that guard is needed.
-- App self-test: check, install, restore, lost cable, reopen, recover.
+- App self-test: both firmware sources, wrong files, install, restore, one fix alone, lost cable at 40 points, reopen, recover,
+  another monitor, and firmware somebody else changed.
 
 ## Check on the real monitor, 2026-12-28 12:26
 
@@ -82,7 +85,10 @@ Bank 38 only (blank, outside both images), with a `-DFO48U_ONLY_BANK=0x38` build
 
 `tools/fo48u_inplace.c` programs only the changed bytes, 64 at most per flash command, with no erase. `tools/test_inplace.c`
 puts one of eight faults at every USB message: 12,368 runs, 0 failures. Weakened copies (no half-edit flag, no bad-page
-check, no resume) were caught. If a page is damaged in a way only an erase can repair, it falls back to `fo48u_write`'s method.
+check, no resume) were caught. Later the same day two recovery gaps were found by review, reproduced by new tests and fixed: a
+bank left erased could not be recovered in a new run, and recovering over a dead link could end in a reset and an all-clear. The full sweep then found a third: if the message
+that loads the read command was lost right after an erase, the erase ran again on the neighbouring bank and the tool still said
+"verified". `spi_start` now reads the command back before starting it. The in-place writer never erases, except as a last resort. If a page is damaged in a way only an erase can repair, it falls back to `fo48u_write`'s method.
 
 Found on the real monitor: after a new flash address, the first byte read is the last byte of the previous read (12 of 12
 samples). `read_start()` in `fo48u_read.c` now starts 16 bytes early and drops them. A reset also reconnects the USB

@@ -94,7 +94,14 @@ static int wait_reg(uint8_t reg, uint8_t mask, uint8_t want, int tries) {
 static int set_addr(uint32_t a) { return wr(0x64, a >> 16 & 0xFF) || wr(0x65, a >> 8 & 0xFF) || wr(0x66, a & 0xFF); }
 
 static int spi_start(uint8_t opcode, uint32_t addr) {
-    return wr(0x60, 0x46) || wr(0x61, opcode) || set_addr(addr) || wr(0x60, 0x47) || wait_reg(0x60, 1, 0, 600);
+    // Prove the command took before starting it. If this write were lost, whatever the controller held before would run
+    // instead, and after an erase that is another erase, aimed at the address given here.
+    for (int t = 0; t < 5; t++) {
+        uint8_t v;
+        if (wr(0x60, 0x46) || wr(0x61, opcode) || i2c_read(ISP, 0x61, &v, 1) || v != opcode) continue;
+        return set_addr(addr) || wr(0x60, 0x47) || wait_reg(0x60, 1, 0, 600);
+    }
+    return -1;
 }
 
 // Start reading flash at addr. Measured 2026-12-28: the first byte after a new address can be the last byte of the
@@ -218,7 +225,7 @@ static int save(const char *path, const uint8_t *p, size_t n) { // write aside, 
     return 0;
 }
 
-static int dump(const char *dir) {
+static int dump_bank(const char *dir, long only) { // only = -1 for every bank
     struct stat st; char path[1024];
     if (stat(dir, &st) || !S_ISDIR(st.st_mode)) { fprintf(stderr, "%s is not a directory\n", dir); return 1; }
     if (info()) { fprintf(stderr, "Not confirmed as an FO48U; stopping before anything is paused.\n"); return 1; }
@@ -236,6 +243,7 @@ static int dump(const char *dir) {
     banks = (1u << id[2]) / BANK;
     rc = 0;
     for (uint32_t k = 0; k < banks; k++) {
+        if (only >= 0 && k != (uint32_t)only) continue;
         snprintf(path, sizeof path, "%s/bank_%02X.bin", dir, k);
         if (!stat(path, &st) && st.st_size == BANK) { had++; continue; }
         if (stop || time(NULL) - t0 >= SESSION_SECONDS) { rc = 3; break; }
@@ -249,6 +257,8 @@ end:
     printf("%d saved now, %d already saved, %u in total\n", done, had, banks);
     return rc;
 }
+
+static int dump(const char *dir) { return dump_bank(dir, -1); }
 
 static int selftest(void) {
     static uint8_t ff[BANK]; memset(ff, 0xFF, sizeof ff);
