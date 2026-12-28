@@ -15,24 +15,23 @@ the manufacturer has not addressed since 2022:
 This monitor uses an LG 48" OLED panel (`LG LE48AOD EPA4`), the same panel family
 used in LG's C-series OLED TVs, driven by a Realtek scaler chip.
 
-## Status (as of this writing)
+## Status (2026-12-28)
 
-- **Service-menu route investigated and found insufficient** -- see
-  [docs/service-menu-research.md](docs/service-menu-research.md). There's a
-  temporary, non-persistent dimming-pause trick, and an unconfirmed/risky
-  persistent toggle on the sibling LG C1 TV platform, but nothing confirmed and
-  persistent for the FO48U itself, and nothing at all for the pixel-refresh
-  prompts.
-- **Firmware package reverse-engineered at the protocol level** -- see
-  [docs/protocol-notes.md](docs/protocol-notes.md). The vendor's Windows-only
-  firmware updater turns out to be a straightforward USB-HID protocol, which
-  means a macOS-native replacement tool should be buildable without needing
-  Windows at all.
-- **Not yet started:** disassembling the actual firmware binary (F06.bin, raw
-  8051 machine code) to locate the ASBL timer / pixel-refresh prompt logic. The
-  protocol work above is just the delivery mechanism (how to safely read/write
-  firmware from a Mac) -- the actual behavior we want to change lives in the 8051
-  code itself.
+Three patches for F06 are **installed on the owner's monitor**, written from a Mac over USB-C:
+
+- No signal: the message stays up instead of the monitor going to sleep. Seen working.
+- Panel cleans and the reminder: never queued. Shown in an emulator, not yet on the monitor.
+- Auto-dimming: the switches believed to control it are cleared. Effect not yet seen on the monitor.
+
+Still open:
+
+- The remote/input-switch freeze: cause never found, no patch targets it directly.
+- A start after full loss of mains power has not been confirmed with the patches installed.
+- Recovery of a monitor whose firmware does not start is untested.
+- macOS last listed the FO48U only as a USB device, not as a display. Cause unknown.
+- Flash bank 38 (blank from the factory) still holds practice data.
+
+Details and evidence: [docs/patch-f06.md](docs/patch-f06.md).
 
 ## Why this repo has no firmware binaries in it
 
@@ -62,3 +61,11 @@ page for the FO48U and keep it outside this repo.
   (request/response byte layouts, ISP register map as far as it's known).
 - `docs/service-menu-research.md` -- what we found researching the non-firmware
   service-menu alternative, and why it's not sufficient on its own.
+- `docs/patch-f06.md` -- what the patches change, how they were tested and installed, what is unproven.
+- `docs/mac-writer.md`, `docs/panel-protection.md`, `docs/auto-dimming.md` -- the writer and the two features.
+- `tools/build_patch.py`, `tools/test_patch.py`, `tools/emu51.py` -- build the patched image and test it in an 8051 emulator.
+- `tools/fo48u_read.c` (read-only), `tools/fo48u_inplace.c`, `tools/fo48u_write.c` -- talk to the monitor from macOS.
+- `tools/fo48u_state.c`, `fo48u_health.c`, `fo48u_cycle.c` -- diagnostics; none writes flash, the last two reset the monitor.
+- `tools/fo48u_factory_reset.c` -- erases the owner's settings and counters. Not a test tool.
+- `tools/analysis/` -- one-off reverse-engineering scripts, kept as they were used.
+- `app/` -- SwiftUI front end, simulation only, still pinned to the superseded v3 image.

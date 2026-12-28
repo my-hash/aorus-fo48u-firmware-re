@@ -184,3 +184,123 @@ disassembly.
 ## Tooling installed during analysis (via brew, on macOS)
 - p7zip (to extract the 7z SFX)
 - radare2 (for PE/x86-64 disassembly)
+
+## Update path traced end to end (2026-12-28)
+
+From static analysis of the F06 updater. See "First live contact" below for what has been tried on a monitor.
+
+**Device.** `UpdFW_RTK.exe` opens VID `0x0BDA`, PID `0x1100` and matches the model string `FO48U`.
+`upd.xml` gives type `2`, so the call is `fnNewFlashBIOS(2, handle, 0x0BDA, 0x1100, 0, "F06.bin")`.
+RFlash.dll imports only open/close and `HID_i2cread` / `HID_i2cwrite` from RtHIDlib. It sends no
+unlock or signature step. Reports go out with `HidD_SetOutputReport` and come back with
+`HidD_GetInputReport`. The slave address is `0x94`.
+
+**Order of operations** (RFlash.dll offsets):
+
+| Step | Where | What |
+|---|---|---|
+| Enter ISP | `0x29d0` | `6F=80`, wait for bit 7; indirect `F4/F5`: `9F=06`, `A0=74` |
+| Set-up | `0x2070`, `0x2c60` | registers `F2`, `55`-`5C`, `5F`; SPI opcodes in `62`, `63`, `6A`-`6C`; `ED`, `EE` |
+| Type 2 only | `0x1ca0` | indirect page `10` reg `0A`, and `E3` bit 2 (probably the flash write-protect pin) |
+| Chip ID | `0x1a90` | SPI `9F`; special case for `C2 20 16` whose `5A` (SFDP) read returns `15` |
+| Unprotect | `0x1e30` | SPI status register = `00` |
+| Erase 64 KB | `0x1320` | SPI `D8`, then checks the bank's CRC is `DE` (all `FF`) |
+| Program | `0x2a30` | 256-byte pages through port `70`, `6F=A0`; all-`FF` pages skipped |
+| Verify | `0x2750` | hardware CRC-8 over the bank (`64-66` start, `72-74` end, `6F` bit 2, result `75`) |
+| Finish | `0x3a78` | re-protect, then `EE=02` (reset) |
+
+**Address.** Type 2 sets a bank offset of `0x20`, so the 31 image banks go to flash
+`0x200000`-`0x3EFFFF`. The updater does not touch `0x000000`-`0x1FFFFF` or anything from `0x3F0000` up.
+What lives there is unknown (settings, panel hours, calibration or a second image are all possible), so
+a backup must cover the whole chip, not just the image area.
+
+**Failure behaviour.** The image's bank 0 is erased first and written last. If an update stops
+part-way, bank 0 stays blank. No erase or program error is retried.
+
+**Only integrity check found in the updater:** CRC-8 (poly `07`, init `00`) per bank. Whether the
+monitor's boot code checks anything else is not known.
+
+**Queries answered by the running firmware**, sent to `0x6E` as `51 83 01 E0 <code> <xor>` in a
+36-byte write, then read back from sub-address `51`: model `5E`, firmware version `38`, product ID `16`.
+
+**Reading flash.** The vendor tool never reads flash back. The register set matches Realtek's
+RTD266x ISP interface, whose SPI read is documented in the public ghent360/RTD-2660-Programmer
+project (`60=46`, `61=03`, address, `60=47`, then read port `70`). That it works on the RTD2718 is an
+assumption until tried. `tools/fo48u_read.c` checks each bank against the chip's own CRC.
+
+**Recovery (inference, untested).** The USB bridge looks like a separate Realtek hub chip, and ISP is
+entered by register writes instead of a firmware command. If both hold, a scaler with bad firmware
+could still be reflashed over USB. Do not rely on this until it is demonstrated.
+
+**No unlock from the app either.** All 27 method bodies in `UpdFW_RTK.exe` were scanned for calls to
+external functions. `StopISP` and `StopDDC` are declared but never called. The flash path only
+releases and closes the device, then calls `fnNewFlashBIOS`.
+
+## First live contact (2026-12-28)
+
+Read-only. No erase, program or unlock command was sent.
+
+- Model query returned `FO48U`; version query returned `F` + `06`, so this monitor runs F06.
+- Flash chip ID `C8 40 16`: 4 MB (`C8` is GigaDevice's maker code).
+- The RTD266x-style SPI read works on this scaler: banks `00`-`03` matched the chip's own CRC-8.
+  They were not kept, because the first version of the tool deleted its output on failure.
+- During bank `04` every command began to fail, including the reset. The whole USB hub then
+  re-enumerated and the monitor answered queries again without help. It had been in ISP mode for
+  roughly two minutes. The cause is unknown; a watchdog is one untested possibility.
+- The first 32 bytes read from bank `04` (before the restart, not CRC-checked) look like an 8051 vector
+  table, `02 4d 2e 02 50 0f 02 4a 2c`, and differ from both F06 (`02 4c e6 ...`) and F08 (`02 4e 0c ...`). The lower
+  2 MB may therefore hold another firmware image. Unconfirmed.
+
+**This blocks flashing.** A restart part-way through an update would leave bank 0 of the image blank.
+The vendor tool sends set-up writes that the read tool leaves out (`0x2070`: `F2`, `55`-`5C`, `5F`; and
+`0x1ca0`: `E3` bit 2). Whether any of them affects the restart is untested. That has to be understood, and long ISP
+sessions shown to be stable, before anything is written.
+
+**Second dropout, also unexplained:** a minute or two after recovering, the monitor's USB hub vanished again
+for at least 40 seconds and then returned, while the tool was not in ISP mode. Someone pressing power, the monitor
+going to standby without a video signal, or an after-effect of the first restart would all fit.
+
+### Second session (2026-12-28 08:48)
+
+- Banks `00` and `01` read in 46 s (23 s each, 192-byte reads), matched the chip CRC-8 and were saved.
+- The reset write returned an error, but the monitor left USB at once and answered as FO48U F06 about
+  3 s later. That fits the reset taking effect before it was acknowledged; not proven.
+- **The lower 2 MB does hold other firmware, at least in banks `00`-`01`.** Both begin with an 8051
+  vector table that differs from F06 and F08. Compared byte for byte at the same position, bank `00`
+  is 49% identical to F06 bank 0 and 17% to F08 bank 0. Its version and purpose (older copy, fallback,
+  factory image) are unknown.
+
+### Backup run (2026-12-28 09:54-10:15), incomplete
+
+- 47 of 64 banks saved (`00`-`2E`), 3 per session, each matching the chip CRC-8. Missing: `2F`-`3F`.
+- After session 14 the monitor answered at 10:15:38, then failed the follow-up check (`no model reply`,
+  all-zero input report). The loop stopped itself. At 10:15:54 the HID device was still listed on USB.
+  Cause unknown. The owner saw "No signal" between earlier sessions; the Mac was not listing the FO48U as a display.
+- Before the run (morning of the same day) the monitor had shown its panel-protection message, after
+  session 2. Cause also unknown.
+- Banks `20`-`2E` are byte-identical to stock F06 banks `00`-`0E` (15 of 15).
+- Banks `00`-`13` hold a second image, neither F06 nor F08. `14`-`1E` are blank (all `FF`).
+  `1F` holds 11 data areas. Nine (`0000`-`5000`, `A000`-`C000`) start with the EDID header (the
+  display description a computer reads over each input). `8000` and `9000` look random and are unidentified;
+  they may be per-unit keys, so never publish this bank. The vendor updater does not write it.
+
+### Backup finished (2026-12-28 12:05-12:15): all 64 banks
+
+- Banks `2F`-`3F` saved in 6 sessions with a 30 s pause after each one. No dropout. Every bank matched the chip CRC-8.
+- The monitor answered as FO48U F06 afterwards (12:15:35).
+- **Banks `20`-`3E` are byte-identical to stock F06, all 31.** Bank `3F` is blank.
+- Joined image, 4 MB: SHA-256 `4ce2149c86412a93234e40c600030d7ade99e5dd51d7c825ae95431fe84ac0cd`.
+- Bank `34`, the third target in the lower image's start-up code, is blank. There is no third image there.
+- The dropout after session 14 of the first run is still unexplained. One clean run does not rule it out.
+
+### How the start-up choice reads (static analysis only, never tested on hardware)
+
+- Lower image: main reads `FFFF`; if zero it calls `13:81B7` -> `13:85C9` -> `13:74F2`. That reads two bytes
+  at flash bank `20` offset `F8FE` and compares them with a constant at `13:5643` (`AA 55`).
+- Match: `0:FA54` -> `0:6000` writes `20` to `FFFF`, then calls address 0, so the upper image starts.
+  No match: the code carries on without switching.
+- The upper image has the same code (F06 `13:815A`, `13:7550`, constant at `13:5814`).
+- The "image check" hooks return 0 without checking anything: F06 `1:FEFD`, `13:8500`; lower image
+  `5:FEFB`, `13:8666`. No image validation has been found, which is not proof that none exists.
+- Hypothesis for a safer flash: clear the marker first, write it back last, so an interrupted update
+  would start the lower image. Needs proof that the lower image runs and still accepts USB ISP.

@@ -10,3 +10,6 @@
 /extracted/
 
 .DS_Store
+
+# Built app
+/build/
